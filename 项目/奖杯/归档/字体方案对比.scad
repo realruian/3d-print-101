@@ -1,5 +1,5 @@
 // 三种排法的正面平面图对比（只用于出图挑选，不是打印文件）
-use <innate_glyphs.scad>
+use <../innate_glyphs.scad>
 use </System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf>
 
 $fn = 96;
