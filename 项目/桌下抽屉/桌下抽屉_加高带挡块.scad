@@ -8,12 +8,16 @@ add_h     = 9.5;    // 加深多少。原版横梁下净高约 22.9，+9.5 = 32.
 cut_y     = -3;     // 切开的高度（前面板和侧壁在这里都是直的）
 part      = "assembly"; // assembly / drawer / case / stopper / none
 travel    = 0;      // 抽屉拉出距离（装配视图用）
-clr       = 0.15;   // 挡块夹口每侧余量
+clr       = 0.10;   // 挡块夹口每侧余量
 t_clamp   = 1.6;    // 夹子壁厚
-t_leaf    = 1.2;    // 弹片厚（0.4 喷嘴三道线）
-w_stop    = 20;     // 挡块宽
-kink_z    = 52.0;   // 弹片开始上翘的位置（关上时在后横梁前 1 mm）
-tooth_z   = 43.5;   // 挡齿前端位置，决定能拉出多少
+t_leaf    = 0.8;    // 撑片厚（0.4 喷嘴两道线；要弯得过去，不能再厚）
+w_stop    = 24;     // 挡块宽
+tip_z     = 43.4;   // 撑片顶端圆头中心位置，决定能拉出多少（拉出量 ≈ tip_z + 49.65）
+engage    = 1.9;    // 圆头顶比前横梁下表面高多少（横梁后缘斜面高 1.6）
+r_tip     = 0.8;    // 圆头半径
+leaf_a    = 60;     // 撑片与水平面夹角。必须明显大于 45°（横梁后缘斜面的法线方向），见下面 v3 说明
+stay_gap  = 0.4;    // 横撑端头与撑片背面的间隙（打印时不粘连）
+leaf_flex = 0;      // 撑片朝前下方弯的角度（模拟装入用）
 // ---------------- 从原模型量出的尺寸 ----------------
 D         = 5.8;    // 抽屉挂在滑轨上时，抽屉 y - 外壳 y
 off0      = 2.55;   // 关上时，抽屉 z - 外壳 z
@@ -61,29 +65,39 @@ module case() difference() {
 module desk() translate([-80, desk - D, -110]) cube([160, 12, 260]);   // 外壳坐标
 
 module strip(a, b, t) hull() { translate(a) circle(d=t); translate(b) circle(d=t); }
-// 挡块截面，(z,y) 抽屉坐标
+// 挡块 v3 截面，(z,y) 抽屉坐标。
+// v1（近水平弹片 + 前端挡齿）打出来挡不住：前横梁后缘是 45° 斜面（外壳坐标 (-53.7,6.33)→(-52.1,7.93)），
+// 斜面把挡齿往下后方推，弹片正好朝这个方向软，齿从横梁底下滑过去。
+// v2（45° 斜撑片，正好垂直于那个斜面）也挡不住：撑片绕根部转时，圆头走的弧线和斜面相切，
+//     圆头沿斜面往下滑、抽屉一点不用后退，斜面的推力正好过根部，没有任何东西拦它；夹子稍一松就滑过去。
+// v3：撑片立到 60°，圆头顶离桌板只留约 0.5（和 v1 的挡齿一样高，比 v2 高 0.7）。斜面的推力（朝后下方 45°）落在根部后面，把撑片往后压到横撑上，横撑顶死；
+//     要让圆头滑下去，撑片得朝前转，而推力是把它往后推的，拉得越用力压得越紧。
+//     只有从后面推（装入时横梁推撑片背面）或用手指往前按圆头，撑片才朝前下方弯。
+function inner_cl(y) = zin(y) - (clr + t_clamp/2)*sqrt(2);     // 内夹片中心线 z(y)
+function leaf_B() = [tip_z, bar + engage - r_tip];              // 撑片顶端圆头中心
+function leaf_t() = (inner_cl(leaf_B()[1]) - tip_z) / (cos(leaf_a) + sin(leaf_a));
+function leaf_R() = leaf_B() + leaf_t()*[cos(leaf_a), -sin(leaf_a)];   // 撑片根部（在内夹片上）
 module stopper2d() {
     yt  = rim + clr + t_clamp/2;                     // 顶梁中心高
-    di  = clr + t_clamp/2;                           // 内夹片中心到内表面距离
     do_ = -(wall_t + clr + t_clamp/2);               // 外夹片
-    function onl(d, y) = [zin(y) + d*nx - (d*ny)*ux/uy, y];
-    ci = onl(di, yt);
+    ci = [inner_cl(yt), yt];
     zb = 66.6 + clr + t_clamp/2;                     // 墙顶后缘是竖直切平的，夹子贴着它拐下去
     cb = [zb, yt];
     co = [zb, zb - zin(0) + do_*sqrt(2)];            // 竖段与外夹片中心线的交点
-    strip(ci, ci - 11*[ux,uy], t_clamp);             // 内夹片
+    B = leaf_B();  R = leaf_R();
+    echo(leaf_B=B, leaf_R=R, leaf_len=norm(B-R));
+    leg_i = (yt - R[1])/uy + 1.5;
+    strip(ci, ci - leg_i*[ux,uy], t_clamp);          // 内夹片：一直到撑片根部以下
     strip(co, co - 8*[ux,uy], t_clamp);              // 外夹片
     strip(cb, co, t_clamp);                          // 后竖段
     strip(ci, cb, t_clamp);                          // 顶梁，压在墙顶上
-    yl = yt + t_clamp/2 - t_leaf/2;                  // 弹片平段中心高（上表面与顶梁齐平）
-    strip([ci[0], yl], [kink_z, yl], t_leaf);        // 平段：关上时躲在后横梁下
-    tooth_top = desk - 0.4;  tooth_bot = bar - 0.3;
-    strip([kink_z, yl], [tooth_z + 1.2, tooth_top - t_leaf/2], t_leaf);   // 斜段
-    hull() {                                         // 挡齿：前面竖直，顶住前横梁后缘
-        translate([tooth_z + 0.4, tooth_top - 0.4]) circle(r=0.4);
-        translate([tooth_z + 0.4, tooth_bot + 0.4]) circle(r=0.4);
-        translate([tooth_z + 2.0, tooth_top - 0.4]) circle(r=0.4);
-        translate([tooth_z + 2.0, tooth_top - t_leaf + 0.4]) circle(r=0.4);
+    // 横撑：从顶梁向前，离撑片背面留 stay_gap
+    zl = B[0] + (B[1] - yt)/tan(leaf_a);             // 撑片中心线在 yt 高度的 z
+    strip(ci, [zl + (t_leaf/2)/sin(leaf_a) + stay_gap + t_clamp/2, yt], t_clamp);
+    // 斜撑片 + 顶端圆头（leaf_flex > 0：朝前下方弯，模拟装入）
+    translate(R) rotate(leaf_flex) translate(-R) {
+        strip(R, B, t_leaf);
+        translate(B) circle(r=r_tip);
     }
 }
 module stopper() multmatrix([[0,0,1,0],[0,1,0,0],[1,0,0,0],[0,0,0,1]])
@@ -92,6 +106,11 @@ module stopper() multmatrix([[0,0,1,0],[0,1,0,0],[1,0,0,0],[0,0,0,1]])
 module moving(tr) translate([0, -D, -(off0 + tr)]) children();   // 抽屉坐标 -> 外壳坐标
 module view() rotate([90,0,0]) children();                        // 竖起来看：z 朝上是桌板
 
+if (part == "section") multmatrix([[0,0,1,0],[0,1,0,0],[1,0,0,0],[0,0,0,1]]) intersection() {   // 俯视相机看：横轴 = 深度 z，纵轴 = 高度 y   // x=0 处 1 mm 厚的剖面
+    union() { color([0.25,0.5,0.8]) case(); color([0.55,0.4,0.25]) desk();
+              color([0.78,0.78,0.78]) moving(travel) drawer(); color([0.9,0.3,0.15]) moving(travel) stopper(); }
+    translate([-0.5,-100,-200]) cube([1,200,400]);
+}
 if (part == "drawer")  drawer();
 if (part == "case")    case();
 if (part == "stopper") stopper();
@@ -103,6 +122,7 @@ if (part == "assembly") view() {
 
 // ---------------- 打印摆放（X2D 热床 256×256，--arrange 0） ----------------
 // 抽屉：前面板朝下竖着打（同原版）；外壳：贴桌板的面朝下；挡块：截面平躺
-if (part == "bed_drawer")  translate([128, 190, 66.6]) drawer();
-if (part == "bed_case")    translate([128, 95, bar_top0]) rotate([0,0,90]) rotate([-90,0,0]) case();
-if (part == "bed_stopper") translate([215, 185, w_stop/2]) rotate([0,0,90]) rotate([0,90,0]) translate([0,-8,-58]) stopper();
+bed_dy = 0;   // 整盘前后平移（-12：给后面腾出 120×40 的位置放文件夹架）
+if (part == "bed_drawer")  translate([128, 190+bed_dy, 66.6]) drawer();
+if (part == "bed_case")    translate([128, 95+bed_dy, bar_top0]) rotate([0,0,90]) rotate([-90,0,0]) case();
+if (part == "bed_stopper") translate([215, 185+bed_dy, w_stop/2]) rotate([0,0,90]) rotate([0,90,0]) translate([0,-8,-58]) stopper();
